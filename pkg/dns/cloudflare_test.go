@@ -435,6 +435,7 @@ func newCloudflareTestProviderWithMock() (*CloudflareProvider, *MockHTTPTranspor
 		name:       "test",
 		apiToken:   "test-token",
 		zoneID:     "test-zone-id",
+		apiBaseURL: cloudflareAPIBaseURL,
 		httpClient: mockClient,
 	}
 

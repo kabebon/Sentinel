@@ -271,6 +271,9 @@ type ConfigProvider struct {
 type CloudflareConfig struct {
 	APIToken string `yaml:"apiToken"`
 	ZoneID   string `yaml:"zoneId"`
+	// APIBaseURL overrides the Cloudflare API base URL
+	// It exists for tests and mock servers, production must leave it empty
+	APIBaseURL string `yaml:"apiBaseUrl,omitempty"`
 }
 
 // OVHConfig represents OVH-specific configuration

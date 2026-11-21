@@ -21,6 +21,7 @@ type CloudflareProvider struct {
 	name       string
 	apiToken   string
 	zoneID     string
+	apiBaseURL string
 	metrics    *appmetrics.AppMetrics
 	httpClient *http.Client
 }
@@ -34,10 +35,16 @@ func NewCloudflareProvider(name string, cfg *config.CloudflareConfig, metrics *a
 		return nil, errors.New("zone ID is required")
 	}
 
+	baseURL := cfg.APIBaseURL
+	if baseURL == "" {
+		baseURL = cloudflareAPIBaseURL
+	}
+
 	return &CloudflareProvider{
 		name:       name,
 		apiToken:   cfg.APIToken,
 		zoneID:     cfg.ZoneID,
+		apiBaseURL: baseURL,
 		metrics:    metrics,
 		httpClient: http.DefaultClient,
 	}, nil
@@ -50,6 +57,9 @@ func (c *CloudflareProvider) Name() string {
 
 // cloudflareProviderType is the key of the provider in the configuration
 const cloudflareProviderType = "cloudflare"
+
+// cloudflareAPIBaseURL is the public endpoint of the Cloudflare API v4
+const cloudflareAPIBaseURL = "https://api.cloudflare.com/client/v4"
 
 // ProviderType returns the key of the provider in the configuration
 func (c *CloudflareProvider) ProviderType() string {
@@ -327,6 +337,19 @@ func (c *CloudflareProvider) getExistingRecords(ctx context.Context, domain stri
 	return records, nil
 }
 
+// ListRecords reads the current A, AAAA and CNAME records of a domain through the Cloudflare API
+// Sentinel uses it to verify the outcome of an update and to detect external changes
+func (c *CloudflareProvider) ListRecords(ctx context.Context, domain string) ([]CloudflareRecord, error) {
+	records, err := c.getExistingRecords(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	for i := range records {
+		records[i].Content = canonicalRecordContent(records[i])
+	}
+	return records, nil
+}
+
 func (c *CloudflareProvider) getExistingRecordsByType(ctx context.Context, domain string, recordType string) ([]CloudflareRecord, error) {
 	start := time.Now()
 	var success bool
@@ -344,7 +367,8 @@ func (c *CloudflareProvider) getExistingRecordsByType(ctx context.Context, domai
 	}
 
 	url := fmt.Sprintf(
-		"https://api.cloudflare.com/client/v4/zones/%s/dns_records?name=%s&type=%s",
+		"%s/zones/%s/dns_records?name=%s&type=%s",
+		c.apiBaseURL,
 		c.zoneID,
 		domain,
 		recordType,
@@ -388,7 +412,7 @@ func (c *CloudflareProvider) deleteRecord(ctx context.Context, recordID string) 
 		}()
 	}
 
-	url := fmt.Sprintf("https://api.cloudflare.com/client/v4/zones/%s/dns_records/%s", c.zoneID, recordID)
+	url := fmt.Sprintf("%s/zones/%s/dns_records/%s", c.apiBaseURL, c.zoneID, recordID)
 	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodDelete, url, nil)
@@ -424,7 +448,8 @@ func (c *CloudflareProvider) createRecord(ctx context.Context, domain string, ta
 	}
 
 	url := fmt.Sprintf(
-		"https://api.cloudflare.com/client/v4/zones/%s/dns_records",
+		"%s/zones/%s/dns_records",
+		c.apiBaseURL,
 		c.zoneID,
 	)
 
@@ -488,7 +513,7 @@ func (c *CloudflareProvider) updateRecord(ctx context.Context, recordID string, 
 		return fmt.Errorf("error marshalling request body: %w", err)
 	}
 
-	url := fmt.Sprintf("https://api.cloudflare.com/client/v4/zones/%s/dns_records/%s", c.zoneID, recordID)
+	url := fmt.Sprintf("%s/zones/%s/dns_records/%s", c.apiBaseURL, c.zoneID, recordID)
 	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPut, url, bytes.NewReader(jsonData))
