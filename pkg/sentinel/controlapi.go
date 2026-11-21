@@ -49,7 +49,13 @@ func NewControlAPI(cfg *Config, store Store, fsm *Machine, dnsMgr *DNSManager, m
 func (c *ControlAPI) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 
-	// Liveness is the only unauthenticated endpoint and reveals no configuration
+	// The embedded dashboard is static and needs no secrets
+	dashboard := webuiHandler()
+	mux.HandleFunc("GET /{$}", dashboard)
+	mux.HandleFunc("GET /ui", dashboard)
+	mux.HandleFunc("GET /ui/", dashboard)
+
+	// Liveness is the only unauthenticated API endpoint and reveals no configuration
 	mux.HandleFunc("GET /api/health", c.handleHealth)
 
 	// Read endpoints

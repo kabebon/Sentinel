@@ -234,7 +234,22 @@ curl http://127.0.0.1:8777/admin/records       # записи «Cloudflare» п�
 3. Тестовый боевой failover по согласованному окну: остановить сервис на RU1 → наблюдать `PRIMARY_DEGRADED` (≈15 c) → `FAILOVER_PENDING` → `STANDBY_ACTIVE`, проверить сайт и Telegram → вернуть RU1 → `POST /api/failback` вручную (авто-failback пока выключен).
 4. Неделя наблюдения → при желании `POST /api/auto-failback/enable`.
 
-## 11. Эксплуатация
+## 11. Веб-интерфейс
+
+Дашборд встроен в бинарник и раздаётся тем же control API:
+
+```bash
+# на сервере
+curl -s http://127.0.0.1:7500/ | head -1   # <!DOCTYPE html>
+
+# с рабочей машины — через SSH-туннель (API наружу не публикуем!)
+ssh -L 7500:127.0.0.1:7500 deploy@ru3
+# затем открыть http://127.0.0.1:7500/ и ввести SENTINEL_API_TOKEN
+```
+
+Показывает: состояние FSM, кворум, лидера, health-обоих таргетов с разбивкой по чекерам, текущие DNS-записи, членов etcd, журнал событий; кнопки управления (maintenance, failover/failback, reconcile, override, auto-failback) — те же intents, что и у REST API, с подтверждениями.
+
+## 12. Эксплуатация
 
 | Операция | Команда |
 |---|---|
@@ -249,7 +264,7 @@ curl http://127.0.0.1:8777/admin/records       # записи «Cloudflare» п�
 
 **Обновление агента**: `git pull && docker compose build agent && docker compose up -d agent` — по очереди, начиная с не-лидера; DNS-операции продолжит текущий лидер.
 
-## 12. Что проверить после включения (чек-лист приёмки)
+## 13. Что проверить после включения (чек-лист приёмки)
 
 - [ ] `endpoint status` по трём etcd: кластер здоров, ровно один raft-leader
 - [ ] `/api/cluster`: `quorum_ok: true`, Sentinel-лидер — ru3 или ru4

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -43,6 +44,10 @@ func serveAPI(t *testing.T, api *ControlAPI) string {
 // apiHandler rebuilds the routing table of the API for direct httptest use
 func apiHandler(api *ControlAPI) http.Handler {
 	mux := http.NewServeMux()
+	dashboard := webuiHandler()
+	mux.HandleFunc("GET /{$}", dashboard)
+	mux.HandleFunc("GET /ui", dashboard)
+	mux.HandleFunc("GET /ui/", dashboard)
 	mux.HandleFunc("GET /api/health", api.handleHealth)
 	mux.HandleFunc("GET /api/status", api.auth(api.handleStatus))
 	mux.HandleFunc("GET /api/cluster", api.auth(api.handleCluster))
@@ -82,6 +87,30 @@ func apiRequest(t *testing.T, serverURL, method, path, token string, body map[st
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp, out
+}
+
+// TestWebUIDashboardServes checks the embedded dashboard routes and security headers
+func TestWebUIDashboardServes(t *testing.T) {
+	api, _, _ := newTestAPI(t)
+	server := serveAPI(t, api)
+
+	// The page is served without a token, it carries no secrets
+	resp, err := http.Get(server + "/")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "Sentinel")
+	assert.Equal(t, "DENY", resp.Header.Get("X-Frame-Options"))
+	assert.Contains(t, resp.Header.Get("Content-Security-Policy"), "default-src 'none'")
+
+	// The assets resolve under /ui
+	resp2, err := http.Get(server + "/ui/app.js")
+	require.NoError(t, err)
+	defer resp2.Body.Close()
+	require.Equal(t, http.StatusOK, resp2.StatusCode)
+	assert.Contains(t, resp2.Header.Get("Content-Type"), "javascript")
 }
 
 // TestAPIAuthFailClosed checks the token is mandatory

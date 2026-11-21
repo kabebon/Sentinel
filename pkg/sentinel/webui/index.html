@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sentinel — DNS Failover</title>
+<link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">◆</span>
+    <h1>Sentinel</h1>
+    <span id="state-badge" class="badge">—</span>
+  </div>
+  <div class="meta">
+    <span id="quorum" class="pill">кворум: —</span>
+    <span id="leader" class="pill">лидер: —</span>
+    <span id="autofb" class="pill">auto-failback: —</span>
+  </div>
+</header>
+
+<div id="token-box" class="card hidden">
+  <h2>Требуется токен доступа</h2>
+  <p>Введите Bearer-токен control API (controlapi.auth_token).</p>
+  <input id="token-input" type="password" placeholder="токен" autocomplete="off">
+  <button id="token-save" class="btn primary">Подключиться</button>
+  <p id="token-error" class="error"></p>
+</div>
+
+<main id="app" class="hidden">
+  <section class="grid">
+    <div class="card" id="card-primary">
+      <h2>Primary <span class="target-id" id="primary-id"></span></h2>
+      <div class="target-host" id="primary-host"></div>
+      <div class="views" id="primary-views"></div>
+    </div>
+    <div class="card" id="card-standby">
+      <h2>Standby <span class="target-id" id="standby-id"></span></h2>
+      <div class="target-host" id="standby-host"></div>
+      <div class="views" id="standby-views"></div>
+    </div>
+    <div class="card">
+      <h2>DNS</h2>
+      <div id="dns-content" class="mono">—</div>
+      <div id="drift-alert" class="alert hidden"></div>
+    </div>
+    <div class="card">
+      <h2>Кластер</h2>
+      <div id="cluster-content">—</div>
+    </div>
+  </section>
+
+  <section class="card controls">
+    <h2>Управление</h2>
+    <div class="controls-row">
+      <button id="btn-failover" class="btn warn">Failover → Standby</button>
+      <button id="btn-failback" class="btn warn">Failback → Primary</button>
+      <button id="btn-reconcile" class="btn">Reconcile DNS</button>
+    </div>
+    <div class="controls-row">
+      <button id="btn-maint-on" class="btn">Maintenance: включить</button>
+      <button id="btn-maint-off" class="btn">Maintenance: выключить</button>
+      <button id="btn-autofb-toggle" class="btn">Auto-failback: переключить</button>
+    </div>
+    <div class="controls-row">
+      <select id="override-target">
+        <option value="primary">primary</option>
+        <option value="standby">standby</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="override-force"> force (разрешить неготовый таргет)</label>
+      <button id="btn-override-set" class="btn warn">Override: задать</button>
+      <button id="btn-override-clear" class="btn">Override: снять</button>
+    </div>
+    <div id="maintenance-info" class="muted"></div>
+  </section>
+
+  <section class="card">
+    <h2>Журнал событий</h2>
+    <div id="events" class="events">—</div>
+  </section>
+
+  <footer>
+    <span id="refresh-info">обновление…</span>
+    <button id="btn-logout" class="btn small">Забыть токен</button>
+  </footer>
+</main>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>
