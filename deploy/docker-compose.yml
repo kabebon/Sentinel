@@ -28,7 +28,8 @@ services:
       - --auto-compaction-retention=1h
     volumes:
       - ./etcd-data:/etcd-data
-      - ./pki:/etc/etcd/pki:ro
+      # Copy this node's certificate directory from deploy/pki/<node> into ./pki/node
+      - ${ETCD_PKI_DIR:-./pki/node}:/etc/etcd/pki:ro
     ports:
       - "2379:2379"
       - "2380:2380"
@@ -43,7 +44,12 @@ services:
       - sentinel
 
   agent:
-    image: ghcr.io/kabebon/sentinel:latest
+    # Built from the repository root with Dockerfile.sentinel
+    # Prebuild it once and push to a registry, or keep the build section for on-server builds
+    build:
+      context: ..
+      dockerfile: Dockerfile.sentinel
+    image: sentinel:local
     container_name: sentinel-agent
     depends_on:
       etcd:
@@ -55,6 +61,8 @@ services:
       SENTINEL_API_TOKEN: ${SENTINEL_API_TOKEN}
     volumes:
       - ./config.yaml:/etc/sentinel/config.yaml:ro
+      # Client certificates for the etcd connection
+      - ${AGENT_TLS_DIR:-./pki/agent}:/etc/sentinel/etcd:ro
     restart: unless-stopped
     networks:
       - sentinel

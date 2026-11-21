@@ -47,7 +47,7 @@ export SENTINEL_CONFIG=/etc/sentinel/config.yaml
 
 ## Развёртывание
 
-См. [deploy/docker-compose.yml](deploy/docker-compose.yml) и [deploy/.env.example](deploy/.env.example): на каждом из RU3/RU4/RU5 поднимается пара `etcd` (pinned `v3.5.21`, mutual TLS) + `sentinel`. Порты: 2379/2380 только между узлами кластера (firewall), 7500 (control API) и 9102 (metrics) — только на localhost.
+Полная пошаговая инструкция: [deploy/DEPLOY.md](deploy/DEPLOY.md) — сертификаты etcd, firewall, конфиги по узлам, тестовый прогон на моке, production-переключение и эксплуатация. Компоненты стека: [deploy/docker-compose.yml](deploy/docker-compose.yml) (`etcd` pinned `v3.5.21`, mutual TLS + `sentinel`), переменные — [deploy/.env.example](deploy/.env.example), генератор PKI — [deploy/gen-etcd-certs.sh](deploy/gen-etcd-certs.sh), образ — [Dockerfile.sentinel](Dockerfile.sentinel). Порты: 2379/2380 только между узлами кластера (firewall), 7500 (control API) и 9102 (metrics) — только на localhost.
 
 ## Управление (control API)
 
