@@ -192,3 +192,28 @@ func TestDurationHelpers(t *testing.T) {
 	assert.Equal(t, 120*time.Second, cfg.PostSwitchCooldown())
 	assert.Equal(t, 15*time.Second, cfg.SessionTTL())
 }
+
+// TestWitnessNeedsNoCloudflareCredentials checks that a witness runs without any Cloudflare section
+func TestWitnessNeedsNoCloudflareCredentials(t *testing.T) {
+	cfg := &Config{
+		Cluster: ClusterConfig{
+			ID:            "c",
+			MemberID:      "ru5",
+			Role:          "witness",
+			EtcdEndpoints: []string{"10.0.0.1:2379"},
+		},
+		Targets: TargetsConfig{
+			Primary: TargetConfig{ID: "ru1", Hostname: "site.example.com", IP: "203.0.113.10"},
+			Standby: TargetConfig{ID: "ru2", Hostname: "site.example.com", IP: "203.0.113.11"},
+		},
+	}
+	err := cfg.Validate()
+	require.NoError(t, err)
+
+	// A watchdog still requires the credentials
+	cfg.Cluster.Role = "watchdog"
+	cfg.Cluster.MemberID = "ru3"
+	err = cfg.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "api_token")
+}

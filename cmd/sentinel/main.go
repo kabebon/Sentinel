@@ -55,10 +55,14 @@ func main() {
 	}
 
 	// Build the DNS manager over the Cloudflare provider
-	dnsMgr, err := newDNSManager(cfg)
-	if err != nil {
-		log.Error("Failed to initialize the DNS manager", "error", err)
-		os.Exit(1)
+	// A witness performs no DNS operations and may run without any Cloudflare credentials
+	var dnsMgr *sentinel.DNSManager
+	if cfg.Cluster.Role != "witness" {
+		dnsMgr, err = newDNSManager(cfg)
+		if err != nil {
+			log.Error("Failed to initialize the DNS manager", "error", err)
+			os.Exit(1)
+		}
 	}
 
 	// Notifications

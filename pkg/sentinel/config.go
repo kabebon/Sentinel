@@ -326,9 +326,12 @@ func (c *Config) Validate() error {
 		c.Failover.RequireStandbyHealthy = &v
 	}
 
-	err = c.Cloudflare.validate()
-	if err != nil {
-		problems = append(problems, err.Error())
+	// A witness never performs DNS operations, so it needs no Cloudflare credentials
+	if c.Cluster.Role != "witness" {
+		err = c.Cloudflare.validate()
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
 	}
 
 	if c.DNSOperation.TimeoutSeconds <= 0 {
