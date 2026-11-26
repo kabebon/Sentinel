@@ -9,6 +9,8 @@
 | **WITNESS** (только голос в кворуме) | `ru-mow-06.infra` | то же самое, role: witness, **без Cloudflare-токена** |
 | **WEB** (боевой сервер сайта) | `small-smoke` | **ничего из Sentinel**; только health-эндпоинты `/health/live` и `/health/ready` |
 
+Про безопасность транспорта: трафик между узлами идёт через NetBird (WireGuard) — он уже шифрован и аутентифицирован на сетевом уровне, плюс firewall пускает порты etcd только с адресов трёх участников. Поэтому **базовый вариант не требует никаких сертификатов**. Желающим добавить взаимный TLS поверх — опциональный вариант в §3-bis.
+
 Важное ограничение текущего этапа: **реплики (standby) пока нет**, поэтому Sentinel работает в **режиме мониторинга**: он следит за `small-smoke`, шлёт алерты в Telegram и **не переключает DNS** (переключение возможно только на проверенно-готовый standby; при его отсутствии любое решение упирается в NO_HEALTHY_TARGET — fail-closed). Когда появится второй сервер — см. §9.
 
 Подстановки, отмеченные `<...>`: `<IP_WD1>`, `<IP_WD2>`, `<IP_WITNESS>` — внутренние (NetBird/приватные) адреса узлов; `<IP_WEB>` — публичный IP `small-smoke`; `site.example.com` — домен сайта; `<CF_ZONE_ID>`, `<CF_API_TOKEN>`, `<TG_BOT_TOKEN>`, `<TG_CHAT_ID>`, `<SENTINEL_API_TOKEN>` — секреты.
@@ -59,31 +61,19 @@ sudo ufw enable
 
 Аналогично на WD2 и WITNESS (в каждом — правила для двух соседей и для себя). Порты 7500 (control API + веб-дашборд) и 9102 (Prometheus) наружу не открываются вообще — bind на 127.0.0.1, доступ через SSH-туннель.
 
-## 3. Сертификаты etcd (mTLS) — на WD1
+## 3-bis. (Опция) Вариант с взаимным TLS
+
+Если хочется сертификации поверх WireGuard (строго по букве ТЗ §15.6):
 
 ```bash
 cd ~/Sentinel/deploy
 NODES="wd1=<IP_WD1> wd2=<IP_WD2> witness=<IP_WITNESS>" ./gen-etcd-certs.sh
+# разложить pki/<узел>/ на свои серверы в deploy/pki/node, клиентские pki/{ca,client*}.pem — в deploy/pki/agent на всех трёх
+# затем вместо базового compose:
+docker compose -f docker-compose-tls.yml up -d
 ```
 
-Получите `pki/wd1`, `pki/wd2`, `pki/witness` (серверные сертификаты узлов) и общие `pki/client.pem`, `pki/client-key.pem`, `pki/ca.pem`.
-
-Разложить:
-
-```bash
-# серверные сертификаты узлов — на свои серверы
-ssh root@ru-mow-02.infra "mkdir -p ~/Sentinel/deploy/pki/node" && scp -r pki/wd2/* root@ru-mow-02.infra:~/Sentinel/deploy/pki/node/
-ssh root@ru-mow-06.infra "mkdir -p ~/Sentinel/deploy/pki/node" && scp -r pki/witness/* root@ru-mow-06.infra:~/Sentinel/deploy/pki/node/
-mkdir -p pki/node && cp pki/wd1/* pki/node/          # свой остаётся на WD1
-
-# клиентские (для агентов) — на все три
-for h in ru-mow-08 ru-mow-02.infra ru-mow-06.infra; do
-  ssh root@$h "mkdir -p ~/Sentinel/deploy/pki/agent"
-  scp pki/ca.pem pki/client.pem pki/client-key.pem root@$h:~/Sentinel/deploy/pki/agent/
-done
-```
-
-`pki/ca-key.pem` остаётся только на WD1 (подпись будущих сертификатов).
+В конфиге агента при этом раскомментируется секция `etcd_tls`, а в `etcd_endpoints` используется `https://`. Для базового развёртывания этот шаг пропускается полностью.
 
 ## 4. Сборка образа агента (WD1, WD2, WITNESS)
 
@@ -118,13 +108,11 @@ cluster:
   member_id: wd1
   role: watchdog
   etcd_endpoints:
-    - "https://<IP_WD1>:2379"
-    - "https://<IP_WD2>:2379"
-    - "https://<IP_WITNESS>:2379"
-  etcd_tls:
-    ca_file: /etc/sentinel/etcd/ca.pem
-    cert_file: /etc/sentinel/etcd/client.pem
-    key_file: /etc/sentinel/etcd/client-key.pem
+    - "http://<IP_WD1>:2379"
+    - "http://<IP_WD2>:2379"
+    - "http://<IP_WITNESS>:2379"
+  # Для варианта с mTLS (docker-compose-tls.yml): добавить секцию
+  # etcd_tls: {ca_file, cert_file, key_file} и заменить http на https
   session_ttl_seconds: 15
 
 targets:
@@ -224,8 +212,6 @@ ETCD_ADVERTISE_IP=<IP_WD1>
 ETCD_INITIAL_CLUSTER=wd1=https://<IP_WD1>:2380,wd2=https://<IP_WD2>:2380,witness=https://<IP_WITNESS>:2380
 ETCD_INITIAL_STATE=new
 ETCD_INITIAL_TOKEN=sentinel-kabeba
-ETCD_PKI_DIR=./pki/node
-AGENT_TLS_DIR=./pki/agent
 
 SENTINEL_CF_API_TOKEN=<CF_API_TOKEN>
 SENTINEL_CF_ZONE_ID=<CF_ZONE_ID>
@@ -306,8 +292,7 @@ docker compose logs --tail 30 agent
 
 ```bash
 docker exec sentinel-etcd etcdctl \
-  --endpoints=https://<IP_WD1>:2379,https://<IP_WD2>:2379,https://<IP_WITNESS>:2379 \
-  --cacert=/etc/etcd/pki/ca.pem --cert=/etc/etcd/pki/server.pem --key=/etc/etcd/pki/server-key.pem \
+  --endpoints=http://<IP_WD1>:2379,http://<IP_WD2>:2379,http://<IP_WITNESS>:2379 \
   endpoint status -w table
 # все три true, ровно один isLeader=true
 ```
@@ -359,6 +344,7 @@ curl -s -X POST -H "$T" $U/api/reconcile
 ## 13. Чек-лист приёмки
 
 - [ ] `endpoint status`: 3/3 узла, ровно один raft-leader
+- [ ] Порты etcd отвечают только с адресов трёх участников (NetBird), снаружи — refused
 - [ ] `/api/cluster`: `quorum_ok: true`, Sentinel-лидер wd1/wd2
 - [ ] `/api/status`: свежие views по `small-smoke` от **обоих** watchdog
 - [ ] Telegram: пришло `leader_changed` при старте

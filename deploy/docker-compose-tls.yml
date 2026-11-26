@@ -1,0 +1,75 @@
+# OPTIONAL hardened variant: agent + local etcd member with mutual TLS
+# Use it only if you want certificate-based hardening on top of the encrypted NetBird/WireGuard transport
+# The default simple deployment is docker-compose.yml, it needs no certificates at all
+#
+# Deploy one copy of this stack on WD1, WD2 and WITNESS
+# Copy .env.example to .env and fill in the per-node values before starting
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.21
+    container_name: sentinel-etcd
+    command:
+      - /usr/local/bin/etcd
+      - --name=${ETCD_NODE_NAME}
+      - --data-dir=/etcd-data
+      - --listen-client-urls=https://${ETCD_ADVERTISE_IP}:2379,https://127.0.0.1:2379
+      - --advertise-client-urls=https://${ETCD_ADVERTISE_IP}:2379
+      - --listen-peer-urls=https://${ETCD_ADVERTISE_IP}:2380
+      - --initial-advertise-peer-urls=https://${ETCD_ADVERTISE_IP}:2380
+      - --initial-cluster=${ETCD_INITIAL_CLUSTER}
+      - --initial-cluster-state=${ETCD_INITIAL_STATE}
+      - --initial-cluster-token=${ETCD_INITIAL_TOKEN}
+      - --peer-trusted-ca-file=/etc/etcd/pki/ca.pem
+      - --peer-cert-file=/etc/etcd/pki/server.pem
+      - --peer-key-file=/etc/etcd/pki/server-key.pem
+      - --peer-client-cert-auth=true
+      - --trusted-ca-file=/etc/etcd/pki/ca.pem
+      - --cert-file=/etc/etcd/pki/server.pem
+      - --key-file=/etc/etcd/pki/server-key.pem
+      - --client-cert-auth=true
+      - --auto-compaction-retention=1h
+    volumes:
+      - ./etcd-data:/etcd-data
+      # Copy this node's certificate directory from deploy/pki/<node> into ./pki/node
+      - ${ETCD_PKI_DIR:-./pki/node}:/etc/etcd/pki:ro
+    ports:
+      - "2379:2379"
+      - "2380:2380"
+    restart: unless-stopped
+    healthcheck:
+      # etcdctl is present in the image, the check exercises the client port
+      test: ["CMD", "etcdctl", "--endpoints=https://127.0.0.1:2379", "--cacert=/etc/etcd/pki/ca.pem", "--cert=/etc/etcd/pki/server.pem", "--key=/etc/etcd/pki/server-key.pem", "endpoint", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - sentinel
+
+  agent:
+    # Built from the repository root with Dockerfile.sentinel
+    # Prebuild it once and push to a registry, or keep the build section for on-server builds
+    build:
+      context: ..
+      dockerfile: Dockerfile.sentinel
+    image: sentinel:local
+    container_name: sentinel-agent
+    depends_on:
+      etcd:
+        condition: service_healthy
+    environment:
+      SENTINEL_CONFIG: /etc/sentinel/config.yaml
+      SENTINEL_CF_API_TOKEN: ${SENTINEL_CF_API_TOKEN}
+      SENTINEL_CF_ZONE_ID: ${SENTINEL_CF_ZONE_ID}
+      SENTINEL_API_TOKEN: ${SENTINEL_API_TOKEN}
+    volumes:
+      - ./config.yaml:/etc/sentinel/config.yaml:ro
+      # Client certificates for the etcd connection
+      - ${AGENT_TLS_DIR:-./pki/agent}:/etc/sentinel/etcd:ro
+    restart: unless-stopped
+    networks:
+      - sentinel
+
+networks:
+  sentinel:
+    driver: bridge

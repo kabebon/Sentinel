@@ -1,5 +1,11 @@
-# Sentinel node: agent + local etcd member
-# Deploy one copy of this stack on RU3, RU4 and RU5
+# Sentinel node: agent + local etcd member, NO certificates required
+#
+# Transport security is provided by the NetBird/WireGuard overlay: peer-to-peer
+# traffic between the nodes is already encrypted and authenticated, and the
+# firewall allows ports 2379/2380 only between the three members.
+# A hardened mutual-TLS variant lives in docker-compose-tls.yml.
+#
+# Deploy one copy of this stack on WD1, WD2 and WITNESS
 # Copy .env.example to .env and fill in the per-node values before starting
 
 services:
@@ -10,33 +16,24 @@ services:
       - /usr/local/bin/etcd
       - --name=${ETCD_NODE_NAME}
       - --data-dir=/etcd-data
-      - --listen-client-urls=https://${ETCD_ADVERTISE_IP}:2379,https://127.0.0.1:2379
-      - --advertise-client-urls=https://${ETCD_ADVERTISE_IP}:2379
-      - --listen-peer-urls=https://${ETCD_ADVERTISE_IP}:2380
-      - --initial-advertise-peer-urls=https://${ETCD_ADVERTISE_IP}:2380
+      # Bind only the overlay address and localhost; Docker maps the host port to that address too
+      - --listen-client-urls=http://${ETCD_ADVERTISE_IP}:2379,http://127.0.0.1:2379
+      - --advertise-client-urls=http://${ETCD_ADVERTISE_IP}:2379
+      - --listen-peer-urls=http://${ETCD_ADVERTISE_IP}:2380
+      - --initial-advertise-peer-urls=http://${ETCD_ADVERTISE_IP}:2380
       - --initial-cluster=${ETCD_INITIAL_CLUSTER}
       - --initial-cluster-state=${ETCD_INITIAL_STATE}
       - --initial-cluster-token=${ETCD_INITIAL_TOKEN}
-      - --peer-trusted-ca-file=/etc/etcd/pki/ca.pem
-      - --peer-cert-file=/etc/etcd/pki/server.pem
-      - --peer-key-file=/etc/etcd/pki/server-key.pem
-      - --peer-client-cert-auth=true
-      - --trusted-ca-file=/etc/etcd/pki/ca.pem
-      - --cert-file=/etc/etcd/pki/server.pem
-      - --key-file=/etc/etcd/pki/server-key.pem
-      - --client-cert-auth=true
       - --auto-compaction-retention=1h
     volumes:
       - ./etcd-data:/etcd-data
-      # Copy this node's certificate directory from deploy/pki/<node> into ./pki/node
-      - ${ETCD_PKI_DIR:-./pki/node}:/etc/etcd/pki:ro
     ports:
-      - "2379:2379"
-      - "2380:2380"
+      # Publish bound to the overlay address only, not to every host interface
+      - "${ETCD_ADVERTISE_IP}:2379:2379"
+      - "${ETCD_ADVERTISE_IP}:2380:2380"
     restart: unless-stopped
     healthcheck:
-      # etcdctl is present in the image, the check exercises the client port
-      test: ["CMD", "etcdctl", "--endpoints=https://127.0.0.1:2379", "--cacert=/etc/etcd/pki/ca.pem", "--cert=/etc/etcd/pki/server.pem", "--key=/etc/etcd/pki/server-key.pem", "endpoint", "health"]
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -61,8 +58,6 @@ services:
       SENTINEL_API_TOKEN: ${SENTINEL_API_TOKEN}
     volumes:
       - ./config.yaml:/etc/sentinel/config.yaml:ro
-      # Client certificates for the etcd connection
-      - ${AGENT_TLS_DIR:-./pki/agent}:/etc/sentinel/etcd:ro
     restart: unless-stopped
     networks:
       - sentinel
